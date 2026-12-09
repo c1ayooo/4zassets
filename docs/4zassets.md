@@ -8,6 +8,15 @@
 - 资产库里的东西要成为项目里的事实，走外壳现有的导入入口。
 - 事实撤回不移除资产，只更新这条来源的状态。
 
+## 单位（store）
+
+单位是操作员定义的归属组（子公司、部门、业务线），挂在资产上；删除单位时若仍有资产挂靠则拒绝（`ErrUnitInUse`），摘净才能删。归属只有显式指派一条路（`SetAssetUnit`，0 清除），没有规则自动归属；资产不挂单位的行 `unit_id` 为 NULL。资产挂了哪个单位，挂在该资产上的漏洞即归属该单位——漏洞不在本仓，不加第二个归属字段。
+
+- `CreateUnit(name)`：名字归一化（去首尾空白、内部空白折叠成一个空格），归一化后同名报 `ErrUnitExists`，空名报错；归一化名即身份。
+- `Units()`：全部单位带直接挂靠计数，按名排序。
+- `DeleteUnit(id)` / `SetAssetUnit(assetID, unitID)`：见上；资产或单位不存在各报 `ErrUnitNotFound` / `ErrAssetNotFound`。
+- 查询语言字段 `unit`（string）：`= 模糊 / == 精确 / != 排除`，按单位名匹配；未归属的行不在任何 unit 谓词里（NULL 三值逻辑，与 attrs 字段同口径）。单位名不进裸词检索。
+
 ## 实体模型（model）
 
 六个封闭实体类型：根域名 `root_domain`、子域名 `subdomain`、IP `ip`、服务 `service`、应用 `app`、端点 `endpoint`（类型字符串与参考源 assets.type 列相同）。实体只能经构造函数产生；字段全不导出，包外的零值实体键为空段，不与任何构造出的键冲突。归一化失败的输入返回带字段名的错误（如 `domain %q：…`），不丢弃、不改写。调用方只交原始信息，去重键与上级由程序算出。
@@ -69,6 +78,7 @@
 | `type` | 枚举 | 只支持 `==`/`!=`；取值为六个实体类型（引用 model 常量） |
 | `coverage` | 枚举 | 只支持 `==`/`!=`；取值 `tested`、`untested`、`outside` |
 | `project` | ID | 值必须是整数；算符不参与校验，执行一律按精确匹配 |
+| `unit` | 字符串 | `=` 模糊、`==` 精确、`!=` 排除；按单位名匹配 |
 | `port` | 数值 | 六种比较，值必须是整数 |
 | `domain`、`root_domain`、`ip`、`url`、`service_type`、`method`、`path`、`app_name`、`bundle_id`、`record_type` | 字符串 | `=` 模糊、`==` 精确、`!=` 排除 |
 
@@ -91,7 +101,8 @@ SQLite 文件库，纯 Go 驱动 modernc.org/sqlite；只依赖标准库、该�
 
 ### 表
 
-- `assets`：一行一个实体。`(type, key)` 唯一（键来自 model），`label` 显示值，`parent_id` 上级（同键的上级是确定性计算，不可变），`attrs` 类型相关属性（JSON），`first_seen`/`last_seen`（RFC3339 UTC；冲突更新时取较大者）。
+- `assets`：一行一个实体。`(type, key)` 唯一（键来自 model），`label` 显示值，`parent_id` 上级（同键的上级是确定性计算，不可变），`unit_id` 归属单位（NULL = 未归属，见「单位」一节），`attrs` 类型相关属性（JSON），`first_seen`/`last_seen`（RFC3339 UTC；冲突更新时取较大者）。
+- `units`：单位。`name` 归一化名唯一，`created_at` 建立时间；资产经 `unit_id` 外键挂靠。
 三张带项目编号的表（`sources`、`members`、`candidates`）的 `project_id` 都是 TEXT，存外壳的项目编号原样（`p1` 这类字符串）——没有一个函数能把项目编号当数字传进去；「整库」用空串表达，不再有「零值项目」。
 
 - `sources`：事实镜像。`(project_id, fact_id)` 唯一，`asset_id`、`assert_ver` 断言版本、`evidence` 证据引用列表（JSON 数组，调用方给什么存什么，读回空串按空列表）、`status` 有效/已撤回、`observed_at` 观察时间。
@@ -141,6 +152,7 @@ SQLite 文件库，纯 Go 驱动 modernc.org/sqlite；只依赖标准库、该�
 | `type` | `assets.type` 列 |
 | `domain`、`root_domain`、`ip`、`port`、`url`、`service_type`、`method`、`path`、`app_name`、`bundle_id`、`record_type` | `json_extract(attrs, '$.…')`，键与 model 的字段一一对应 |
 | `project` | 字符串项目编号（如 `p1`），空值在校验层拒绝；`members` 存在性（精确 `project_id`，算符不参与） |
+| `unit` | `units` 表按名字匹配（`assets.unit_id IN (…)`） |
 | `coverage` | `members` + `sources` 推导的三态；判定与 `Coverage()` 共用同一段 SQL；整库模式下 `project_id` 不过滤（任一项目） |
 
 裸词检索 `label` 与 attrs 里的 domain、root_domain、url、ip、app_name、bundle_id。子域名的 `root_domain`、服务与端点的上级根域名在写入时冗余进 attrs，查询不用爬层级。

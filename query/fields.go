@@ -45,7 +45,10 @@ var fieldKinds = map[string]FieldKind{
 	// project takes the shell's string project ids (p1, …): the executor
 	// compares exactly whatever operator was written, and validation
 	// refuses an empty value.
-	"project":  FieldString,
+	"project": FieldString,
+	// unit matches the operator-defined ownership group by its normalized
+	// name; the executor joins the units table.
+	"unit":     FieldString,
 	"coverage": FieldEnum,
 }
 
