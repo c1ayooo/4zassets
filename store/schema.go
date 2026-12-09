@@ -7,8 +7,9 @@ import (
 
 // SchemaVersion is the on-disk schema version this code writes. Opening a
 // file stamped with a different version is refused outright: no migration,
-// no cleanup, no modification.
-const SchemaVersion = 1
+// no cleanup, no modification. Version 2 added the units table and the
+// assets.unit_id column (operator-defined ownership).
+const SchemaVersion = 2
 
 const ddl = `
 CREATE TABLE assets (
@@ -20,7 +21,14 @@ CREATE TABLE assets (
 	attrs      TEXT    NOT NULL DEFAULT '{}',
 	first_seen TEXT    NOT NULL,
 	last_seen  TEXT    NOT NULL,
+	unit_id    INTEGER REFERENCES units(id),
 	UNIQUE(type, key)
+);
+
+CREATE TABLE units (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT    NOT NULL UNIQUE,
+	created_at TEXT    NOT NULL
 );
 
 CREATE TABLE sources (
@@ -76,7 +84,7 @@ func (s *Store) initSchema() error {
 		return fmt.Errorf("无法读取 schema 版本：%v", err)
 	}
 	var tables int
-	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('assets','sources','members','candidates','meta')`).Scan(&tables); err != nil {
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('assets','units','sources','members','candidates','meta')`).Scan(&tables); err != nil {
 		return fmt.Errorf("无法读取表清单：%v", err)
 	}
 	if tables == 0 {
@@ -96,8 +104,8 @@ func (s *Store) initSchema() error {
 	if version != SchemaVersion {
 		return fmt.Errorf("schema 版本不符：文件是 %d，代码要 %d；拒绝打开，不迁移，不动文件", version, SchemaVersion)
 	}
-	if tables != 5 {
-		return fmt.Errorf("schema 不完整：找到 %d/5 张表；拒绝打开", tables)
+	if tables != 6 {
+		return fmt.Errorf("schema 不完整：找到 %d/6 张表；拒绝打开", tables)
 	}
 	return nil
 }

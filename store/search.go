@@ -162,6 +162,9 @@ func leafSQL(l *query.Leaf, projectID string, args *[]any) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("字段 %s 在 store 里没有对应，不能执行", e.Field)
 	}
+	if e.Field == "unit" {
+		return unitSQL(e, args)
+	}
 	switch kind {
 	case query.FieldString:
 		if e.Field == "project" {
@@ -218,6 +221,26 @@ func leafSQL(l *query.Leaf, projectID string, args *[]any) (string, error) {
 		return col + " " + sqlOp + " ?", nil
 	}
 	return "", fmt.Errorf("字段 %s 不支持运算符 %s", e.Field, e.Op)
+}
+
+// unitSQL builds the unit-name predicate. Membership rides the units table;
+// a unit-less row holds NULL and stays outside every predicate — IN over a
+// NULL is NULL, the same three-valued logic as the attrs fields.
+func unitSQL(e query.Expr, args *[]any) (string, error) {
+	inner := "SELECT u.id FROM units u WHERE u.name"
+	switch e.Op {
+	case "=", "==":
+		if e.Op == "=" {
+			*args = append(*args, likePattern(e.Value))
+			return "a.unit_id IN (" + inner + " LIKE ?)", nil
+		}
+		*args = append(*args, e.Value)
+		return "a.unit_id IN (" + inner + " = ?)", nil
+	case "!=":
+		*args = append(*args, likePattern(e.Value))
+		return "a.unit_id IN (" + inner + " NOT LIKE ?)", nil
+	}
+	return "", fmt.Errorf("字段 unit 不支持运算符 %s", e.Op)
 }
 
 // coverageSQL builds the three-state coverage predicate. Inside a project

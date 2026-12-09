@@ -17,21 +17,22 @@ type Asset struct {
 	Key       string
 	Label     string
 	ParentID  int64 // 0 = no parent
+	UnitID    int64 // 0 = not assigned to any unit
 	Attrs     map[string]any
 	FirstSeen time.Time
 	LastSeen  time.Time
 }
 
-const assetCols = `a.id, a.type, a.key, a.label, COALESCE(a.parent_id, 0), a.attrs, a.first_seen, a.last_seen`
+const assetCols = `a.id, a.type, a.key, a.label, COALESCE(a.parent_id, 0), COALESCE(a.unit_id, 0), a.attrs, a.first_seen, a.last_seen`
 
 // scanAssets reads asset rows in order. Attrs and timestamps come back as
 // errors, never guesses, when a row holds something this code cannot parse.
 func scanAssets(rows *sql.Rows) ([]Asset, error) {
 	var out []Asset
 	for rows.Next() {
-		var id, parentID int64
+		var id, parentID, unitID int64
 		var typ, key, label, attrs, firstSeen, lastSeen string
-		if err := rows.Scan(&id, &typ, &key, &label, &parentID, &attrs, &firstSeen, &lastSeen); err != nil {
+		if err := rows.Scan(&id, &typ, &key, &label, &parentID, &unitID, &attrs, &firstSeen, &lastSeen); err != nil {
 			return nil, err
 		}
 		built, err := buildAsset(id, typ, key, label, attrs, firstSeen, lastSeen)
@@ -39,6 +40,7 @@ func scanAssets(rows *sql.Rows) ([]Asset, error) {
 			return nil, err
 		}
 		built.ParentID = parentID
+		built.UnitID = unitID
 		out = append(out, built)
 	}
 	return out, rows.Err()
